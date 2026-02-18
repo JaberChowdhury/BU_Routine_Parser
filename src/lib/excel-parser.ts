@@ -1,105 +1,163 @@
 import * as XLSX from "xlsx";
-import { ClassSession, Day, Department } from "../types";
+import type { ClassSession, Day, Shift, Department } from "../types";
 
-const convertTo24Hour = (timeStr: string, forcePM: boolean): string => {
-  let [hours, minutes] = timeStr.split(/[:.]/).map(Number);
-  if (forcePM && hours < 12) hours += 12;
-  if (!forcePM && hours === 12) hours = 0;
-  return `${hours.toString().padStart(2, "0")}:${(minutes || 0).toString().padStart(2, "0")}`;
+// Helper to clean time strings (e.g., "9.00 am-10.00am" -> "09:00")
+const normalizeTime = (rawTime: string): string => {
+  const clean = rawTime.toLowerCase().trim();
+  if (clean.includes("9.00")) return "09:00";
+  if (clean.includes("10.00")) return "10:00";
+  if (clean.includes("11.00")) return "11:00";
+  if (clean.includes("12.00")) return "12:00";
+  if (clean.includes("1.30") || clean.includes("01.30")) return "13:30";
+  if (clean.includes("2.30") || clean.includes("02.30")) return "14:30";
+  if (clean.includes("4.00") || clean.includes("04.00")) return "16:00";
+  return "00:00";
 };
 
-const parseTimeHeader = (rawHeader: string) => {
-  const clean = rawHeader.toLowerCase().replace(/\s+/g, "");
-  const parts = clean.split(/[-–—]/); // Handles all dash types
+// Helper to determine Department from text
+const inferDepartment = (text: string, room: string): Department => {
+  const upperText = text.toUpperCase();
+  const upperRoom = room.toUpperCase();
 
-  if (parts.length < 2) return { start: "00:00", end: "00:00" };
+  if (upperRoom.includes("CSE") || upperText.startsWith("CSE")) return "CSE";
+  if (upperRoom.includes("EEE") || upperText.startsWith("EEE")) return "EEE";
+  if (upperText.startsWith("ENG")) return "English";
+  if (
+    upperRoom.includes("BUS") ||
+    upperText.startsWith("BUS") ||
+    upperText.startsWith("ACT") ||
+    upperText.startsWith("MKT")
+  )
+    return "BBA"; // Business
+  if (upperText.startsWith("SOC")) return "Sociology" as any; // Cast as any if you add Sociology to types
 
-  // Logic to determine AM/PM for both parts
-  const endStr = parts[1];
-  const isEndPM = endStr.includes("pm") || parseInt(endStr) < 8; // If end is 1-7, it's PM
-  const endTime = convertTo24Hour(endStr.replace(/[apm]/g, ""), isEndPM);
+  return "General" as any;
+};
 
-  const startStr = parts[0];
-  // If start is 1-7, it's PM. If start is 8-11 but end is PM, check if start > end
-  const isStartPM =
-    startStr.includes("pm") ||
-    parseInt(startStr) < 8 ||
-    (parseInt(startStr) < 12 &&
-      isEndPM &&
-      parseInt(startStr) < parseInt(endStr.replace(/[apm]/g, "")));
-  const startTime = convertTo24Hour(startStr.replace(/[apm]/g, ""), isStartPM);
+// Helper to parse the cell text: "CSE-3106 68 (A) MH"
+const parseCellContent = (cellText: string) => {
+  // 1. Extract Batch (look for 2-digit number 40-99 typically)
+  const batchMatch = cellText.match(/\b(4[0-9]|5[0-9]|6[0-9]|7[0-9]|8[0-9])\b/);
+  const batch = batchMatch ? batchMatch[0] : "N/A";
 
-  return { start: startTime, end: endTime };
+  // 2. Extract Teacher (Usually 2-3 Uppercase letters at end or middle)
+  // Logic: Remove batch, remove course code-like patterns, remove (A)/(B)
+  let cleanerText = cellText
+    .replace(batch, "") // Remove batch
+    .replace(/\b[A-Z]{3}-?[0-9]{3,4}\b/gi, "") // Remove Course Code (CSE-1234)
+    .replace(/\([A-Za-z0-9]+\)/g, "") // Remove (A), (B), (58A)
+    .replace(/[0-9]/g, "") // Remove remaining numbers
+    .trim();
+
+  // The teacher is likely the remaining acronym
+  const teacherMatches = cleanerText.match(/[A-Z]{2,4}/);
+  const teacher = teacherMatches ? teacherMatches[0] : "TBA";
+
+  // 3. Extract Course Code (First typical code pattern)
+  const courseMatch = cellText.match(/\b[A-Z]{2,4}[- ]?[0-9]{3,4}\b/i);
+  const courseCode = courseMatch ? courseMatch[0] : "Class";
+
+  return { batch, teacher, courseCode };
 };
 
 export const parseRoutineFile = async (file: File): Promise<ClassSession[]> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+
     reader.onload = (e) => {
-      const data = new Uint8Array(e.target?.result as ArrayBuffer);
-      const workbook = XLSX.read(data, { type: "array" });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const json = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as any[][];
+      try {
+        const data = e.target?.result;
+        const workbook = XLSX.read(data, { type: "binary" });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
 
-      const sessions: ClassSession[] = [];
-      let currentTimeSlots: { start: string; end: string }[] = [];
+        // Convert to array of arrays (Row[])
+        const rawRows = XLSX.utils.sheet_to_json(sheet, {
+          header: 1,
+        }) as any[][];
 
-      json.forEach((row, rowIndex) => {
-        // Detect Time Header Row (usually contains "am" or "pm")
-        if (
-          row.some(
-            (cell) =>
-              typeof cell === "string" &&
-              (cell.toLowerCase().includes("am") ||
-                cell.toLowerCase().includes("pm")),
-          )
-        ) {
-          currentTimeSlots = row.map((cell) =>
-            typeof cell === "string"
-              ? parseTimeHeader(cell)
-              : { start: "00:00", end: "00:00" },
-          );
-          return;
-        }
+        const parsedData: ClassSession[] = [];
+        let currentDay: Day | null = null;
+        let timeSlots: string[] = []; // Stores column indices for times
 
-        const day = row[0] as Day;
-        const days: Day[] = [
-          "Saturday",
-          "Sunday",
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-        ];
+        // Iterate through every row
+        for (let i = 0; i < rawRows.length; i++) {
+          const row = rawRows[i];
+          const firstCell = row[0] ? String(row[0]).trim() : "";
 
-        if (days.includes(day)) {
-          row.forEach((cell, colIndex) => {
-            if (
-              colIndex > 0 &&
-              cell &&
-              typeof cell === "string" &&
-              cell.trim().length > 5
-            ) {
-              const time = currentTimeSlots[colIndex];
-              sessions.push({
-                id: Math.random().toString(36).substr(2, 9),
-                day: day,
-                startTime: time.start,
-                endTime: time.end,
-                courseTitle: cell.split("\n")[0],
-                teacher: cell.match(/[A-Z]{2,3}/)?.[0] || "TBA",
-                room: cell.match(/\d{3,4}/)?.[0] || "N/A",
-                batch: cell.match(/Batch\s?(\d+)/i)?.[1] || "N/A",
-                department: "CSE", // This should be dynamic based on sheet name or header
-                shift: "Day",
+          // 1. Detect Day Header (e.g., "Sunday", "Monday")
+          const dayMatch = [
+            "Saturday",
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+          ];
+          if (dayMatch.includes(firstCell)) {
+            currentDay = firstCell as Day;
+            continue;
+          }
+
+          // 2. Detect Time Header Row (Look for "Room No" or specific times)
+          if (
+            row.includes("Room No") ||
+            row.some((c) => String(c).includes("9.00"))
+          ) {
+            // Map column index to time
+            timeSlots = row.map((cell) => normalizeTime(String(cell)));
+            continue;
+          }
+
+          // 3. Parse Data Rows
+          // Only process if we have a valid Day and Room column (usually index 2 based on your file)
+          if (currentDay && row[2]) {
+            const roomNo = String(row[2]); // Column C is Room No
+
+            // Loop through time columns (usually starts from index 3)
+            for (let colIndex = 3; colIndex < row.length; colIndex++) {
+              const cellContent = row[colIndex];
+              const startTime = timeSlots[colIndex];
+
+              // Skip empty cells or invalid times
+              if (!cellContent || !startTime || startTime === "00:00") continue;
+
+              // Handle merged cells or multiple classes in one cell if needed
+              // For now, assuming one class per cell or simple string
+              const contentStr = String(cellContent).trim();
+
+              if (contentStr.length < 3 || contentStr.toLowerCase() === "namaz")
+                continue;
+
+              const { batch, teacher, courseCode } =
+                parseCellContent(contentStr);
+              const dept = inferDepartment(contentStr, roomNo);
+
+              parsedData.push({
+                id: `${currentDay}-${roomNo}-${startTime}-${colIndex}`,
+                courseCode: courseCode,
+                courseTitle: contentStr, // Keep full text as title for reference
+                teacher: teacher,
+                room: roomNo,
+                startTime: startTime,
+                endTime: "00:00", // You might need to infer this from next slot
+                day: currentDay,
+                department: dept,
+                batch: batch,
+                shift: startTime > "16:00" ? "Evening" : "Day",
               });
             }
-          });
+          }
         }
-      });
-      resolve(sessions);
+
+        resolve(parsedData);
+      } catch (error) {
+        console.error("Parsing Error:", error);
+        reject(error);
+      }
     };
-    reader.onerror = reject;
-    reader.readAsArrayBuffer(file);
+
+    reader.onerror = (error) => reject(error);
+    reader.readAsBinaryString(file);
   });
 };
