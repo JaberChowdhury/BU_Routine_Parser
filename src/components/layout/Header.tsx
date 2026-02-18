@@ -1,7 +1,7 @@
 import { GraduationCap } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TweakModal } from "@/components/TweakModal";
-import { TweakSettings } from "@/types";
+import type { TweakSettings } from "@/types";
 
 interface HeaderProps {
   hasData: boolean;

@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { ClassSession, Day, Shift, Department } from "../types";
+import type { ClassSession, Day, Department } from "../types";
 
 // Helper to clean time strings (e.g., "9.00 am-10.00am" -> "09:00")
 const normalizeTime = (rawTime: string): string => {

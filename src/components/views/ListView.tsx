@@ -1,4 +1,4 @@
-import { ClassSession, Day } from "@/types";
+import type { ClassSession, Day } from "@/types";
 import { Clock, MapPin, CalendarDays } from "lucide-react";
 
 export function ListView({ data }: { data: ClassSession[] }) {

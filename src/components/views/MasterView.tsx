@@ -1,15 +1,8 @@
 import { useMemo } from "react";
-import {
-  BookOpen,
-  Calendar,
-  MapPin,
-  Users,
-  Clock,
-  ArrowDownCircle,
-} from "lucide-react";
+import { BookOpen, Calendar, MapPin, ArrowDownCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ClassSession, Department, Day } from "@/types";
+import type { ClassSession, Department, Day } from "@/types";
 
 interface MasterViewProps {
   data: ClassSession[];

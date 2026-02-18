@@ -8,7 +8,7 @@ import { MasterView } from "@/components/views/MasterView";
 import { ExportModal } from "@/components/ExportModal"; // <--- Import New Modal
 
 // Types
-import { ClassSession, TweakSettings } from "@/types";
+import type { ClassSession, TweakSettings } from "@/types";
 
 interface RoutineTabsProps {
   activeTab: string;
@@ -75,7 +75,7 @@ export function RoutineTabs({
         className="bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-50 p-4 rounded-xl transition-colors"
       >
         <TabsContent value="list" className="mt-0 outline-none">
-          <ListView data={filteredData} settings={tweaks} />
+          <ListView data={filteredData} />
         </TabsContent>
 
         <TabsContent value="grid" className="mt-0 outline-none">
