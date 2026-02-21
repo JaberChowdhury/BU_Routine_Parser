@@ -7,25 +7,28 @@ interface GridViewProps {
   settings: TweakSettings;
 }
 
-// Reuse helper (in a real app, put in /lib/utils.ts)
+// Improved helper: Now properly adds AM/PM when in 12-hour mode
 const formatTime = (time: string, use12h: boolean) => {
   if (!use12h) return time;
   const [h, m] = time.split(":");
-  const hour = parseInt(h);
+  let hour = parseInt(h);
+  const ampm = hour >= 12 ? "PM" : "AM";
   const hour12 = hour % 12 || 12;
-  return `${hour12}:${m}`;
+  return `${hour12}:${m} ${ampm}`;
 };
 
 export function GridView({ data, settings }: GridViewProps) {
+  // Upgraded to hold both start and end intervals
   const timeSlots = [
-    "09:00",
-    "10:00",
-    "11:00",
-    "12:00",
-    "13:30",
-    "14:30",
-    "16:00",
+    { start: "09:00", end: "10:00" },
+    { start: "10:00", end: "11:00" },
+    { start: "11:00", end: "12:00" },
+    { start: "12:00", end: "13:00" },
+    { start: "13:30", end: "14:30" },
+    { start: "14:30", end: "15:30" },
+    { start: "16:00", end: "17:00" },
   ];
+
   const days: Day[] = [
     "Saturday",
     "Sunday",
@@ -39,18 +42,29 @@ export function GridView({ data, settings }: GridViewProps) {
     <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/40 dark:bg-black/40 backdrop-blur-xl overflow-hidden shadow-sm">
       <ScrollArea className="w-full whitespace-nowrap rounded-md">
         <div className="w-full min-w-[1000px]">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-left border-collapse">
             <thead className="text-xs text-zinc-500 uppercase bg-zinc-50/80 dark:bg-zinc-900/80 border-b border-zinc-200 dark:border-zinc-800">
               <tr>
-                <th className="px-4 py-3 font-medium sticky left-0 z-20 bg-zinc-100 dark:bg-zinc-900 backdrop-blur-sm border-r border-zinc-200 dark:border-zinc-800 w-[100px]">
+                <th className="px-4 py-3 font-medium sticky left-0 z-20 bg-zinc-100 dark:bg-zinc-900 backdrop-blur-sm border-r border-zinc-200 dark:border-zinc-800 w-[100px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">
                   Day / Time
                 </th>
-                {timeSlots.map((time) => (
+                {timeSlots.map((slot) => (
                   <th
-                    key={time}
-                    className="px-4 py-3 font-medium border-r border-zinc-200 dark:border-zinc-800 last:border-r-0 text-center min-w-[140px]"
+                    key={slot.start}
+                    className="px-4 py-3 font-medium border-r border-zinc-200 dark:border-zinc-800 last:border-r-0 text-center min-w-[160px]"
                   >
-                    {formatTime(time, settings.use12Hour)}
+                    {/* Render the beautifully formatted time interval */}
+                    <div className="flex flex-col items-center justify-center gap-0.5">
+                      <span className="text-zinc-800 dark:text-zinc-200 font-bold">
+                        {formatTime(slot.start, settings.use12Hour)}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 font-normal lowercase tracking-widest">
+                        to
+                      </span>
+                      <span className="text-zinc-600 dark:text-zinc-400">
+                        {formatTime(slot.end, settings.use12Hour)}
+                      </span>
+                    </div>
                   </th>
                 ))}
               </tr>
@@ -62,17 +76,18 @@ export function GridView({ data, settings }: GridViewProps) {
                   key={day}
                   className="group hover:bg-zinc-50/30 dark:hover:bg-zinc-800/30 transition-colors"
                 >
-                  <td className="px-4 py-3 font-semibold text-zinc-700 dark:text-zinc-300 sticky left-0 z-10 bg-white/90 dark:bg-black/90 border-r border-zinc-200 dark:border-zinc-800 backdrop-blur-sm">
+                  <td className="px-4 py-3 font-semibold text-zinc-700 dark:text-zinc-300 sticky left-0 z-10 bg-white/95 dark:bg-black/95 border-r border-zinc-200 dark:border-zinc-800 backdrop-blur-sm shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">
                     {day}
                   </td>
 
-                  {timeSlots.map((time) => {
+                  {timeSlots.map((slot) => {
+                    // Match against the start time from the data
                     const session = data.find(
-                      (d) => d.day === day && d.startTime === time,
+                      (d) => d.day === day && d.startTime === slot.start,
                     );
                     return (
                       <td
-                        key={`${day}-${time}`}
+                        key={`${day}-${slot.start}`}
                         className={cn(
                           "border-r border-zinc-200 dark:border-zinc-800 last:border-r-0 align-top relative transition-all",
                           settings.compactMode ? "p-1 h-20" : "p-2 h-28",
@@ -113,7 +128,7 @@ export function GridView({ data, settings }: GridViewProps) {
                             )}
                           </div>
                         ) : (
-                          <span className="absolute inset-0 flex items-center justify-center text-zinc-100 dark:text-zinc-900 text-xl font-light select-none">
+                          <span className="absolute inset-0 flex items-center justify-center text-zinc-200 dark:text-zinc-800 text-xl font-light select-none">
                             ·
                           </span>
                         )}

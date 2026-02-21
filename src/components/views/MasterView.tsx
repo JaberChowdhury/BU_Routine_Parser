@@ -2,17 +2,26 @@ import { useMemo } from "react";
 import { BookOpen, Calendar, MapPin, ArrowDownCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ClassSession, Department, Day } from "@/types";
+import type { ClassSession, Day } from "@/types";
 
 interface MasterViewProps {
   data: ClassSession[];
 }
 
+// Helper to format time to 12-hour AM/PM
+const formatTime = (time: string) => {
+  if (!time) return "";
+  const [h, m] = time.split(":");
+  const hour = parseInt(h, 10);
+  const ampm = hour >= 12 ? "PM" : "AM";
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${m} ${ampm}`;
+};
+
 export function MasterView({ data }: MasterViewProps) {
-  // 1. Group Data Logic
+  // 1. DYNAMIC Group Data Logic
   const groupedData = useMemo(() => {
     const groups: Record<string, Record<string, ClassSession[]>> = {};
-    const depts: Department[] = ["CSE", "EEE", "English", "BBA", "General"];
     const days: Day[] = [
       "Saturday",
       "Sunday",
@@ -20,18 +29,31 @@ export function MasterView({ data }: MasterViewProps) {
       "Tuesday",
       "Wednesday",
       "Thursday",
+      "Friday",
     ];
 
+    const deptSet = new Set<string>();
+
     data.forEach((session) => {
-      const dept = session.department || "General";
+      // Dynamically grab the department, fallback to "Other" only if completely missing
+      const dept =
+        session.department && session.department !== "General"
+          ? session.department
+          : "Other";
+
+      deptSet.add(dept);
+
       if (!groups[dept]) groups[dept] = {};
       if (!groups[dept][session.day]) groups[dept][session.day] = [];
       groups[dept][session.day].push(session);
     });
 
-    const activeDepts = depts.filter(
-      (d) => groups[d] && Object.keys(groups[d]).length > 0,
-    );
+    // Sort departments alphabetically, but push "Other" to the very bottom
+    const activeDepts = Array.from(deptSet).sort((a, b) => {
+      if (a === "Other") return 1;
+      if (b === "Other") return -1;
+      return a.localeCompare(b);
+    });
 
     return { groups, activeDepts, days };
   }, [data]);
@@ -54,9 +76,7 @@ export function MasterView({ data }: MasterViewProps) {
 
   return (
     <div className="flex flex-col gap-6 pb-20">
-      {/* --- STICKY QUICK NAV BAR ---
-          top-16 accounts for the Main App Header (h-16)
-      */}
+      {/* --- STICKY QUICK NAV BAR --- */}
       <div className="sticky top-16 z-40 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xl border-b border-zinc-200 dark:border-zinc-800 py-3 -mx-4 px-4 shadow-sm">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-7xl mx-auto">
           <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mr-2 flex items-center gap-1 shrink-0">
@@ -85,7 +105,7 @@ export function MasterView({ data }: MasterViewProps) {
             <div
               key={dept}
               id={`dept-${dept}`}
-              className="space-y-6 animate-in fade-in duration-700"
+              className="space-y-6 animate-in fade-in duration-700 pt-4"
             >
               {/* Department Title */}
               <div className="flex items-center gap-4 pb-4 border-b-2 border-zinc-200 dark:border-zinc-800">
@@ -93,7 +113,7 @@ export function MasterView({ data }: MasterViewProps) {
                   <BookOpen className="h-6 w-6" />
                 </div>
                 <div>
-                  <h2 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  <h2 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 uppercase">
                     {dept}
                   </h2>
                   <p className="text-sm text-zinc-500 font-medium">
@@ -108,9 +128,13 @@ export function MasterView({ data }: MasterViewProps) {
                   const classes = deptDays[day];
                   if (!classes || classes.length === 0) return null;
 
-                  const sortedClasses = classes.sort((a, b) =>
-                    a.startTime.localeCompare(b.startTime),
-                  );
+                  // Sort chronologically
+                  const sortedClasses = classes.sort((a, b) => {
+                    const parseMins = (t: string) =>
+                      parseInt(t.split(":")[0]) * 60 +
+                      parseInt(t.split(":")[1]);
+                    return parseMins(a.startTime) - parseMins(b.startTime);
+                  });
 
                   return (
                     <div
@@ -137,26 +161,28 @@ export function MasterView({ data }: MasterViewProps) {
                             key={cls.id}
                             className="flex items-start gap-3 p-2.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/50 border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 transition-all"
                           >
-                            {/* Time Pill */}
-                            <div className="shrink-0 flex flex-col items-center justify-center w-12 py-1 bg-zinc-100 dark:bg-zinc-800 rounded text-[10px] font-mono font-medium text-zinc-600 dark:text-zinc-400">
+                            {/* Formatted Time Pill */}
+                            <div className="shrink-0 flex flex-col items-center justify-center w-[70px] py-1.5 bg-zinc-100 dark:bg-zinc-800 rounded border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
                               <span>
-                                {cls.startTime.split(":")[0]}:
-                                {cls.startTime.split(":")[1]}
+                                {formatTime(cls.startTime).split(" ")[0]}
+                              </span>
+                              <span className="text-[9px] text-zinc-500">
+                                {formatTime(cls.startTime).split(" ")[1]}
                               </span>
                             </div>
 
-                            <div className="space-y-0.5 w-full overflow-hidden">
+                            <div className="space-y-0.5 w-full overflow-hidden pt-0.5">
                               <div
                                 className="font-bold text-xs text-zinc-800 dark:text-zinc-200 truncate"
                                 title={cls.courseTitle}
                               >
                                 {cls.courseTitle}
                               </div>
-                              <div className="flex justify-between items-center text-[10px] text-zinc-500">
+                              <div className="flex justify-between items-center text-[10px] text-zinc-500 mt-1">
                                 <span className="flex items-center gap-1">
                                   <MapPin className="w-3 h-3" /> {cls.room}
                                 </span>
-                                <span className="font-mono text-green-700 dark:text-green-400 font-bold bg-green-50 dark:bg-green-900/20 px-1.5 rounded">
+                                <span className="font-mono text-green-700 dark:text-green-400 font-bold bg-green-50 dark:bg-green-900/20 px-1.5 py-0.5 rounded">
                                   {cls.teacher}
                                 </span>
                               </div>
