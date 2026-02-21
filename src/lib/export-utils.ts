@@ -1,159 +1,114 @@
-import { toPng } from "html-to-image";
+import { toJpeg } from "html-to-image";
 import { jsPDF } from "jspdf";
 
 /**
- * Creates a "Virtual Desktop" to ensure high-res export.
- * FIX: We now explicitly set the height to match the content's full scrollHeight.
- */
-const createVirtualDesktop = (elementId: string) => {
-  const original = document.getElementById(elementId);
-  if (!original) return null;
-
-  // 1. Clone the element
-  const clone = original.cloneNode(true) as HTMLElement;
-
-  // 2. Measure the original Full Height (Scroll Height)
-  // We need to know how tall the list actually is, not just the visible window.
-  const fullHeight = original.scrollHeight + 50; // +50px padding for safety
-
-  // 3. Create wrapper
-  const wrapper = document.createElement("div");
-
-  // 4. Force Desktop Width & FULL Height
-  wrapper.style.position = "fixed";
-  wrapper.style.top = "0";
-  wrapper.style.left = "0";
-  wrapper.style.width = "1280px";
-  wrapper.style.height = `${fullHeight}px`; // <--- KEY FIX: Force full height
-  wrapper.style.zIndex = "-9999";
-  wrapper.style.pointerEvents = "none";
-  wrapper.style.overflow = "hidden"; // Prevent double scrollbars
-
-  // 5. COPY THEME
-  const isDark = document.documentElement.classList.contains("dark");
-  if (isDark) {
-    wrapper.classList.add("dark");
-    wrapper.style.backgroundColor = "#09090b";
-    wrapper.style.color = "#fafafa";
-  } else {
-    wrapper.classList.remove("dark");
-    wrapper.style.backgroundColor = "#ffffff";
-    wrapper.style.color = "#09090b";
-  }
-
-  wrapper.appendChild(clone);
-  document.body.appendChild(wrapper);
-
-  return { wrapper, fullHeight };
-};
-
-/**
- * Download Image (PNG)
+ * Download High-Res JPG
  */
 export const downloadAsImage = async (
   elementId: string,
   fileName: string,
   scale = 2,
 ) => {
-  const { wrapper, fullHeight } = createVirtualDesktop(elementId) || {};
-  if (!wrapper) return;
+  const element = document.getElementById(elementId);
+  if (!element) {
+    console.error(`Element with id '${elementId}' not found.`);
+    return;
+  }
+
+  // 1. Measure the exact full dimensions needed
+  const fullHeight = element.scrollHeight;
+  const fullWidth = element.scrollWidth > 1280 ? element.scrollWidth : 1280;
+
+  // 2. Detect theme to explicitly set a solid background color
+  // THIS FIXES THE BLACK IMAGE BUG
+  const isDark = document.documentElement.classList.contains("dark");
+  const bgColor = isDark ? "#09090b" : "#ffffff";
 
   try {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const dataUrl = await toPng(wrapper, {
-      cacheBust: true,
+    const dataUrl = await toJpeg(element, {
+      quality: 0.95,
       pixelRatio: scale,
-      width: 1280,
-      height: fullHeight, // Explicitly tell it to capture full height
+      backgroundColor: bgColor, // Forces solid background instead of transparent
+      width: fullWidth,
+      height: fullHeight,
       style: {
-        height: "auto", // Allow it to expand
+        // This injects styles into html-to-image's internal clone
+        // Forcing it to expand fully without breaking your actual UI
+        height: `${fullHeight}px`,
+        width: `${fullWidth}px`,
+        maxWidth: "none",
+        overflow: "visible", // Prevents internal scroll cut-offs
+        margin: "0",
       },
     });
 
     const link = document.createElement("a");
-    link.download = `${fileName}.png`;
+    link.download = `${fileName}.jpg`;
     link.href = dataUrl;
     link.click();
   } catch (err) {
     console.error("Image Export Error:", err);
     alert("Failed to export image.");
-  } finally {
-    if (wrapper) document.body.removeChild(wrapper);
   }
 };
 
 /**
- * Download Document (PDF)
+ * Download Document (Multi-page PDF)
  */
 export const downloadAsPDF = async (elementId: string, fileName: string) => {
-  const { wrapper, fullHeight } = createVirtualDesktop(elementId) || {};
-  if (!wrapper) return;
+  const element = document.getElementById(elementId);
+  if (!element) return;
+
+  const fullHeight = element.scrollHeight;
+  const fullWidth = element.scrollWidth > 1280 ? element.scrollWidth : 1280;
+
+  const isDark = document.documentElement.classList.contains("dark");
+  const bgColor = isDark ? "#09090b" : "#ffffff";
 
   try {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // Capture the LONG image first
-    const dataUrl = await toPng(wrapper, {
-      cacheBust: true,
+    // Capture as high-res JPG with a solid background
+    const dataUrl = await toJpeg(element, {
+      quality: 0.95,
       pixelRatio: 2,
-      width: 1280,
+      backgroundColor: bgColor,
+      width: fullWidth,
       height: fullHeight,
+      style: {
+        height: `${fullHeight}px`,
+        width: `${fullWidth}px`,
+        maxWidth: "none",
+        overflow: "visible",
+        margin: "0",
+      },
     });
 
-    // Create PDF (Landscape A4)
-    const pdf = new jsPDF("l", "mm", "a4");
-    const pdfWidth = 297;
-    const pdfHeight = 210;
+    // Initialize PDF (Portrait, A4)
+    const pdf = new jsPDF("p", "mm", "a4");
+    const pdfWidth = 210;
+    const pageHeight = 297;
 
+    // Calculate dimensions
     const imgProps = pdf.getImageProperties(dataUrl);
-    const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+    const totalImgHeight = (imgProps.height * pdfWidth) / imgProps.width;
 
-    let heightLeft = imgHeight;
+    let heightLeft = totalImgHeight;
     let position = 0;
 
-    // Page 1
-    pdf.addImage(dataUrl, "PNG", 0, position, pdfWidth, imgHeight);
-    heightLeft -= pdfHeight;
+    // Add first page
+    pdf.addImage(dataUrl, "JPEG", 0, position, pdfWidth, totalImgHeight);
+    heightLeft -= pageHeight;
 
-    // Subsequent Pages (Loop until list is finished)
+    // Add subsequent pages if the image is taller than one A4 page
     while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
+      position = position - pageHeight; // Shift the image UP
       pdf.addPage();
-      pdf.addImage(
-        dataUrl,
-        "PNG",
-        0,
-        position - heightLeft - pdfHeight,
-        pdfWidth,
-        imgHeight,
-      ); // Adjust position logic for continuous scrolling
-      // Actually simpler logic for PDF.js paging:
-      // We just need to shift the image up by one pageHeight each time
+      pdf.addImage(dataUrl, "JPEG", 0, position, pdfWidth, totalImgHeight);
+      heightLeft -= pageHeight;
     }
-
-    // --- BETTER MULTI-PAGE LOGIC for PDF ---
-    // The loop above can be tricky. Here is the standard robust loop:
-    /*
-    let heightLeft = imgHeight;
-    let position = 0;
-
-    pdf.addImage(dataUrl, 'PNG', 0, position, pdfWidth, imgHeight);
-    heightLeft -= pdfHeight;
-
-    while (heightLeft >= 0) {
-      position = heightLeft - imgHeight; // This moves the image UP
-      pdf.addPage();
-      pdf.addImage(dataUrl, 'PNG', 0, position, pdfWidth, imgHeight);
-      heightLeft -= pdfHeight;
-    }
-    */
 
     pdf.save(`${fileName}.pdf`);
   } catch (err) {
     console.error("PDF Export Error:", err);
     alert("Failed to export PDF.");
-  } finally {
-    if (wrapper) document.body.removeChild(wrapper);
   }
 };

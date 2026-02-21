@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+// import * as XLSX from "xlsx";
 import type { ClassSession, Day, Department } from "../types";
 
 // Helper to clean time strings (e.g., "9.00 am-10.00am" -> "09:00")
@@ -61,6 +61,7 @@ const parseCellContent = (cellText: string) => {
 };
 
 export const parseRoutineFile = async (file: File): Promise<ClassSession[]> => {
+  const XLSX = await import("xlsx");
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
 

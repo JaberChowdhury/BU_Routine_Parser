@@ -1,4 +1,4 @@
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, Github } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TweakModal } from "@/components/TweakModal";
 import type { TweakSettings } from "@/types";
@@ -34,7 +34,26 @@ export function Header({ hasData, tweaks, setTweaks }: HeaderProps) {
           {hasData && (
             <TweakModal settings={tweaks} onSettingsChange={setTweaks} />
           )}
+
           <div className="h-4 w-[1px] bg-zinc-300 dark:bg-zinc-800 mx-1" />
+
+          {/* Glowing Animated GitHub Icon */}
+          <a
+            href="https://github.com/JaberChowdhury"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="relative group p-2 flex items-center justify-center"
+            title="Visit my GitHub"
+          >
+            {/* Animated Glowing Background Layer */}
+            <div className="absolute inset-1 rounded-full bg-green-500/40 dark:bg-green-400/30 blur-md opacity-40 group-hover:opacity-100 group-hover:scale-150 transition-all duration-500 animate-pulse" />
+
+            {/* The Icon */}
+            <Github className="relative w-5 h-5 text-zinc-700 dark:text-zinc-300 group-hover:text-green-700 dark:group-hover:text-green-400 transition-colors duration-300 z-10" />
+          </a>
+
+          <div className="h-4 w-[1px] bg-zinc-300 dark:bg-zinc-800 mx-1" />
+
           <ThemeToggle />
         </div>
       </div>

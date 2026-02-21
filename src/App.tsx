@@ -1,15 +1,40 @@
-import { useState, useMemo } from "react";
+import React, { useState, useMemo, Suspense, lazy } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Loader2 } from "lucide-react";
 
-// --- Components ---
+// --- Synchronous Components (Render Immediately) ---
 import { Header } from "@/components/layout/Header";
-import { UploadHero } from "@/components/layout/UploadHero";
-import { FilterBar } from "@/components/dashboard/FilterBar";
-import { RoutineTabs } from "@/components/dashboard/RoutineTabs";
+
+// --- Lazy Loaded Components (Render on Demand) ---
+const UploadHero = lazy(() =>
+  import("@/components/layout/UploadHero").then((module) => ({
+    default: module.UploadHero,
+  })),
+);
+const FilterBar = lazy(() =>
+  import("@/components/dashboard/FilterBar").then((module) => ({
+    default: module.FilterBar,
+  })),
+);
+const RoutineTabs = lazy(() =>
+  import("@/components/dashboard/RoutineTabs").then((module) => ({
+    default: module.RoutineTabs,
+  })),
+);
 
 // --- Logic & Types ---
 import { parseRoutineFile } from "@/lib/excel-parser";
 import type { ClassSession, TweakSettings } from "@/types";
+
+// --- Fallback Loader ---
+const LoadingFallback = () => (
+  <div className="flex flex-col items-center justify-center min-h-[50vh] space-y-4">
+    <Loader2 className="w-10 h-10 animate-spin text-green-600" />
+    <p className="text-zinc-500 font-medium animate-pulse">
+      Loading components...
+    </p>
+  </div>
+);
 
 function App() {
   // --- State ---
@@ -89,10 +114,7 @@ function App() {
 
   return (
     <ThemeProvider defaultTheme="system" storageKey="bu-routine-theme">
-      {/* FIX 1: FIXED BACKGROUND GRADIENT
-         This div is absolutely positioned relative to the VIEWPORT, not the content.
-         pointer-events-none ensures you can click through it.
-      */}
+      {/* Background Gradient */}
       <div className="fixed inset-0 z-[-1] bg-zinc-50 dark:bg-zinc-950 transition-colors duration-300">
         <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-green-500/10 dark:bg-green-500/5 blur-[120px]" />
         <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] rounded-full bg-red-500/10 dark:bg-red-500/5 blur-[120px]" />
@@ -100,7 +122,6 @@ function App() {
 
       {/* Main Scrollable Content */}
       <div className="relative min-h-screen font-sans text-zinc-900 dark:text-zinc-50">
-        {/* 1. Sticky Header */}
         <Header
           hasData={rawData.length > 0}
           tweaks={tweaks}
@@ -108,39 +129,40 @@ function App() {
         />
 
         <main className="relative container mx-auto px-4 py-8 max-w-7xl">
-          {rawData.length === 0 ? (
-            /* 2. Upload/Hero */
-            <UploadHero onFileUpload={handleFileUpload} isParsing={isParsing} />
-          ) : (
-            /* 3. Dashboard */
-            <div className="space-y-8 animate-in slide-in-from-bottom-8 duration-700">
-              {/* Filter Bar (Only show if NOT in Master View) */}
-              {activeTab !== "master" && (
-                <FilterBar
-                  department={department}
-                  setDepartment={setDepartment}
-                  batch={batch}
-                  setBatch={setBatch}
-                  shift={shift}
-                  setShift={setShift}
-                  teacherFilter={teacherFilter}
-                  setTeacherFilter={setTeacherFilter}
-                  availableBatches={availableBatches}
-                  availableTeachers={availableTeachers}
-                  onReset={handleReset}
-                />
-              )}
-
-              {/* 4. Tabs & Visualization */}
-              <RoutineTabs
-                activeTab={activeTab}
-                setActiveTab={setActiveTab}
-                filteredData={filteredData}
-                rawData={rawData}
-                tweaks={tweaks}
+          <Suspense fallback={<LoadingFallback />}>
+            {rawData.length === 0 ? (
+              <UploadHero
+                onFileUpload={handleFileUpload}
+                isParsing={isParsing}
               />
-            </div>
-          )}
+            ) : (
+              <div className="space-y-8 animate-in slide-in-from-bottom-8 duration-700">
+                {activeTab !== "master" && (
+                  <FilterBar
+                    department={department}
+                    setDepartment={setDepartment}
+                    batch={batch}
+                    setBatch={setBatch}
+                    shift={shift}
+                    setShift={setShift}
+                    teacherFilter={teacherFilter}
+                    setTeacherFilter={setTeacherFilter}
+                    availableBatches={availableBatches}
+                    availableTeachers={availableTeachers}
+                    onReset={handleReset}
+                  />
+                )}
+
+                <RoutineTabs
+                  activeTab={activeTab}
+                  setActiveTab={setActiveTab}
+                  filteredData={filteredData}
+                  rawData={rawData}
+                  tweaks={tweaks}
+                />
+              </div>
+            )}
+          </Suspense>
         </main>
       </div>
     </ThemeProvider>
